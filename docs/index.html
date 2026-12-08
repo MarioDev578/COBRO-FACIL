@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#137846">
+  <title>Consulta tu saldo — CobroFácil</title>
+  <style>
+    :root {
+      --verde: #137846;
+      --verde-oscuro: #0C5B37;
+      --verde-claro: #D9EFE2;
+      --rojo: #C0392B;
+      --fondo: #EDEEED;
+      --texto: #111;
+      --gris: #6B7472;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--fondo);
+      color: var(--texto);
+      font-family: -apple-system, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    main { max-width: 440px; margin: 0 auto; padding: 28px 18px 40px; }
+    .marca { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
+    .logo {
+      width: 40px; height: 40px; border-radius: 12px; background: var(--verde);
+      color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 20px;
+    }
+    .marca b { font-size: 20px; }
+    h1 { font-size: 26px; margin: 0 0 6px; }
+    .sub { color: var(--gris); margin: 0 0 20px; font-size: 15px; }
+    .tarjeta { background: #fff; border-radius: 18px; padding: 18px; margin-bottom: 12px; }
+    label { display: block; font-weight: 700; font-size: 14px; margin-bottom: 8px; }
+    .codigo {
+      width: 100%; font-size: 30px; letter-spacing: 14px; text-align: center; font-weight: 800;
+      padding: 14px; border: 2px solid #DDE3E1; border-radius: 14px; background: #F4F6F5;
+      color: var(--texto); outline: none;
+    }
+    .codigo:focus { border-color: var(--verde); background: #fff; }
+    button {
+      width: 100%; margin-top: 14px; padding: 16px; border: 0; border-radius: 14px;
+      background: var(--verde); color: #fff; font-size: 16px; font-weight: 700; cursor: pointer;
+      transition: transform .1s, background .15s;
+    }
+    button:active { transform: scale(.98); }
+    button:disabled { background: #B9C6C1; }
+    .secundario { background: transparent; color: var(--verde); margin-top: 6px; }
+    .error { color: var(--rojo); font-weight: 600; font-size: 14px; margin: 12px 0 0; min-height: 1em; }
+    .oculto { display: none; }
+    .saldo-box { background: var(--verde); color: #fff; border-radius: 20px; padding: 20px; margin-bottom: 12px; }
+    .saldo-box .et { font-size: 12px; letter-spacing: 1px; opacity: .85; font-weight: 700; }
+    .saldo-box .monto { font-size: 36px; font-weight: 800; margin: 6px 0 2px; }
+    .saldo-box .nombre { font-size: 15px; opacity: .9; }
+    .saldo-box.cero { background: var(--verde-oscuro); }
+    h2 { font-size: 17px; margin: 18px 0 10px; }
+    .mov {
+      background: #fff; border-radius: 14px; padding: 13px 14px; margin-bottom: 8px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .mov .c { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
+    .mov .f { color: var(--gris); font-size: 12px; margin-top: 2px; }
+    .mov .m { font-weight: 800; white-space: nowrap; }
+    .deuda { color: var(--rojo); }
+    .abono { color: var(--verde-oscuro); }
+    .nota { color: var(--gris); font-size: 12px; text-align: center; margin-top: 22px; }
+    .cargando { display: inline-block; width: 18px; height: 18px; border: 3px solid rgba(255,255,255,.5);
+      border-top-color: #fff; border-radius: 50%; animation: gira .7s linear infinite; vertical-align: -4px; }
+    @keyframes gira { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: 0s !important; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="marca"><div class="logo">C</div><b>CobroFácil</b></div>
+
+  <section id="vista-codigo">
+    <h1>Consulta tu saldo</h1>
+    <p class="sub">Escribe el código de 4 dígitos que te dio tu tienda.</p>
+    <form id="form" class="tarjeta" autocomplete="off">
+      <label for="codigo">Tu código</label>
+      <input id="codigo" class="codigo" inputmode="numeric" pattern="[0-9]*" maxlength="4"
+             placeholder="••••" aria-describedby="error" required>
+      <button id="btn" type="submit">Ver mi saldo</button>
+      <p id="error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="vista-cuenta" class="oculto" aria-live="polite">
+    <div id="saldo-box" class="saldo-box">
+      <div class="et">SALDO PENDIENTE</div>
+      <div id="saldo" class="monto"></div>
+      <div id="nombre" class="nombre"></div>
+    </div>
+    <h2 id="titulo-movs">Movimientos</h2>
+    <div id="movs"></div>
+    <button id="mas" class="secundario oculto" type="button">Ver más movimientos</button>
+    <button id="salir" type="button">Consultar otro código</button>
+  </section>
+
+  <p class="nota">Tu código es personal. No lo compartas.</p>
+</main>
+
+<script>
+  // Función pública de Supabase que busca la cuenta por código (con límite de intentos).
+  const API = 'https://uniedrxuszyivdrnyslc.supabase.co/functions/v1/consultar-cuenta';
+  const PASO = 15;
+
+  const $ = (id) => document.getElementById(id);
+  const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  let movimientos = [];
+  let visibles = PASO;
+
+  function lempiras(valor) {
+    const abs = Math.abs(Number(valor) || 0);
+    return 'L ' + abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function fecha(iso) {
+    const [y, m, d] = String(iso).split('-').map(Number);
+    return y && m && d ? `${String(d).padStart(2, '0')} ${MESES[m - 1]} ${y}` : iso;
+  }
+
+  function pintarMovimientos() {
+    const cont = $('movs');
+    cont.replaceChildren();
+    for (const mov of movimientos.slice(0, visibles)) {
+      const esDeuda = mov.tipo === 'deuda';
+      const fila = document.createElement('div');
+      fila.className = 'mov';
+      const izq = document.createElement('div');
+      const c = document.createElement('div');
+      c.className = 'c';
+      c.textContent = mov.concepto || (esDeuda ? 'Compra' : 'Pago');
+      const f = document.createElement('div');
+      f.className = 'f';
+      f.textContent = fecha(mov.fecha);
+      izq.append(c, f);
+      const m = document.createElement('div');
+      m.className = 'm ' + (esDeuda ? 'deuda' : 'abono');
+      m.textContent = (esDeuda ? '+ ' : '− ') + lempiras(mov.monto);
+      fila.append(izq, m);
+      cont.append(fila);
+    }
+    if (movimientos.length === 0) {
+      const vacio = document.createElement('p');
+      vacio.className = 'sub';
+      vacio.textContent = 'Aún no tienes movimientos.';
+      cont.append(vacio);
+    }
+    $('titulo-movs').textContent = `Movimientos (${movimientos.length})`;
+    $('mas').classList.toggle('oculto', movimientos.length <= visibles);
+  }
+
+  function mostrarCuenta(datos) {
+    const saldo = Number(datos.saldo) || 0;
+    movimientos = Array.isArray(datos.movimientos) ? datos.movimientos : [];
+    visibles = PASO;
+    $('nombre').textContent = datos.nombre || '';
+    $('saldo').textContent = (saldo < 0 ? 'A favor ' : '') + lempiras(saldo);
+    $('saldo-box').classList.toggle('cero', saldo <= 0.005);
+    pintarMovimientos();
+    $('vista-codigo').classList.add('oculto');
+    $('vista-cuenta').classList.remove('oculto');
+    window.scrollTo(0, 0);
+  }
+
+  async function consultar(pin) {
+    const btn = $('btn');
+    $('error').textContent = '';
+    if (!/^\d{4}$/.test(pin)) {
+      $('error').textContent = 'Escribe los 4 dígitos de tu código.';
+      return;
+    }
+    btn.disabled = true;
+    btn.innerHTML = '<span class="cargando"></span>';
+    try {
+      const r = await fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+      const datos = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(datos.error || 'No se pudo consultar. Inténtalo de nuevo.');
+      mostrarCuenta(datos);
+    } catch (e) {
+      $('error').textContent = e instanceof TypeError
+        ? 'Sin conexión. Revisa tu internet e inténtalo de nuevo.'
+        : e.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Ver mi saldo';
+    }
+  }
+
+  $('codigo').addEventListener('input', (e) => {
+    e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
+    if (e.target.value.length === 4) consultar(e.target.value);
+  });
+  $('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    consultar($('codigo').value);
+  });
+  $('mas').addEventListener('click', () => {
+    visibles += PASO;
+    pintarMovimientos();
+  });
+  $('salir').addEventListener('click', () => {
+    movimientos = [];
+    $('codigo').value = '';
+    history.replaceState(null, '', location.pathname);
+    $('vista-cuenta').classList.add('oculto');
+    $('vista-codigo').classList.remove('oculto');
+    $('codigo').focus();
+  });
+
+  // Si el QR trae el código (…/#1234), se consulta directo.
+  // Va después de "#" para que no quede guardado en registros de servidores.
+  const desdeQr = location.hash.replace('#', '');
+  if (/^\d{4}$/.test(desdeQr)) {
+    $('codigo').value = desdeQr;
+    consultar(desdeQr);
+  }
+</script>
+</body>
+</html>
