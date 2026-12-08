@@ -1,0 +1,2 @@
+[functions.consultar-cuenta]
+verify_jwt = false
