@@ -197,3 +197,37 @@ export async function descargarRespaldoExcel(
   });
   return `${base}.xlsx`;
 }
+
+/**
+ * Guarda un archivo (en base64) en la carpeta de respaldos elegida por el usuario.
+ * Android: la misma carpeta del PDF y del Excel. iOS: documentos de la app.
+ * Devuelve el nombre del archivo guardado.
+ */
+export async function guardarArchivoEnCarpeta(
+  base: string,
+  base64: string,
+  mime: string,
+  extension: string
+): Promise<string> {
+  if (Platform.OS === 'android') {
+    let carpeta = await AsyncStorage.getItem(CLAVE_CARPETA);
+    if (!carpeta) {
+      const permiso = await StorageAccessFramework.requestDirectoryPermissionsAsync();
+      if (!permiso.granted || !('directoryUri' in permiso)) {
+        throw new Error('Permiso de carpeta denegado');
+      }
+      carpeta = permiso.directoryUri;
+      await AsyncStorage.setItem(CLAVE_CARPETA, carpeta);
+    }
+    const archivo = await StorageAccessFramework.createFileAsync(carpeta, base, mime);
+    await FileSystem.writeAsStringAsync(archivo, base64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    return `${base}.${extension}`;
+  }
+  const destino = `${FileSystem.documentDirectory}${base}.${extension}`;
+  await FileSystem.writeAsStringAsync(destino, base64, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+  return `${base}.${extension}`;
+}
