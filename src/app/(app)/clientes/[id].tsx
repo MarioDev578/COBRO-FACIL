@@ -1,29 +1,32 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   diasDeAtraso,
+  esErrorDeRed,
   formatearFecha,
   formatoLempiras,
   igualarCuentaACero,
-  listarMovimientos,
-  obtenerCliente,
   saldoDe,
-  type Cliente,
-  type Movimiento,
   type TipoMovimiento,
 } from '@/services/cobros';
+import { refrescarDatos, refrescarSiHaceFalta, useDatos } from '@/services/datos';
 import MovimientoModal from '@/components/movimiento-modal';
 import ClienteModal from '@/components/cliente-modal';
+import TarjetaClienteModal from '@/components/tarjeta-cliente-modal';
+import EstadoSincronizacion from '@/components/estado-sincronizacion';
+import Animated from 'react-native-reanimated';
+import Tocable from '@/components/tocable';
+import { entradaFila, entradaSuave, reacomodo } from '@/services/animaciones';
 
 const VERDE = '#137846';
 const VERDE_OSCURO = '#0C5B37';
@@ -33,36 +36,46 @@ const PASO = 8;
 
 export default function DetalleClienteScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [cliente, setCliente] = useState<Cliente | null>(null);
-  const [movs, setMovs] = useState<Movimiento[]>([]);
-  const [cargando, setCargando] = useState(true);
+  const datos = useDatos();
   const [modal, setModal] = useState(false);
   const [modalEditar, setModalEditar] = useState(false);
+  const [modalTarjeta, setModalTarjeta] = useState(false);
   const [igualandoCero, setIgualandoCero] = useState(false);
   const [tipoModal, setTipoModal] = useState<TipoMovimiento>('deuda');
-  const [visibles, setVisibles] = useState(PASO);
+  // Cuántos movimientos mostrar; se reinicia al cambiar de cliente.
+  const [paginado, setPaginado] = useState({ id, n: PASO });
+  const visibles = paginado.id === id ? paginado.n : PASO;
+  const setVisibles = (cambio: (v: number) => number) =>
+    setPaginado({ id, n: cambio(visibles) });
+  const [refrescando, setRefrescando] = useState(false);
 
-  const cargar = useCallback(async () => {
-    try {
-      const [c, movimientos] = await Promise.all([
-        obtenerCliente(id),
-        listarMovimientos(id),
-      ]);
-      setCliente(c);
-      setMovs(c ? movimientos : []);
-      setVisibles(PASO);
-    } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo cargar');
-    } finally {
-      setCargando(false);
-    }
-  }, [id]);
+  // Todo sale de la caché local: la pantalla abre al instante.
+  const cliente = useMemo(
+    () => datos.clientes.find((c) => String(c.id) === String(id)) ?? null,
+    [datos.clientes, id]
+  );
+  const movs = useMemo(
+    () => (cliente ? datos.movs.filter((m) => String(m.cliente_id) === String(id)) : []),
+    [datos.movs, cliente, id]
+  );
+  const cargando = !datos.listo || (!cliente && datos.sincronizando);
 
   useFocusEffect(
     useCallback(() => {
-      cargar();
-    }, [cargar])
+      refrescarSiHaceFalta();
+    }, [])
   );
+
+  const cargar = useCallback(() => refrescarDatos().catch(() => undefined), []);
+
+  const deslizar = useCallback(() => {
+    setRefrescando(true);
+    refrescarDatos({ completo: true })
+      .catch((e: unknown) =>
+        Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo actualizar')
+      )
+      .finally(() => setRefrescando(false));
+  }, []);
 
   const abrirModal = (tipo: TipoMovimiento) => {
     setTipoModal(tipo);
@@ -84,7 +97,14 @@ export default function DetalleClienteScreen() {
             void igualarCuentaACero(cliente.id)
               .then(cargar)
               .catch((e: unknown) => {
-                Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo igualar a cero');
+                Alert.alert(
+                  'Error',
+                  esErrorDeRed(e)
+                    ? 'Sin conexión. «A cero» necesita internet; inténtalo cuando vuelva la señal.'
+                    : e instanceof Error
+                      ? e.message
+                      : 'No se pudo igualar a cero'
+                );
               })
               .finally(() => setIgualandoCero(false));
           },
@@ -116,11 +136,14 @@ export default function DetalleClienteScreen() {
 
   return (
     <SafeAreaView style={styles.fondo} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.contenido}>
+      <ScrollView
+        contentContainerStyle={styles.contenido}
+        refreshControl={<RefreshControl refreshing={refrescando} onRefresh={deslizar} />}
+      >
         <View style={styles.encabezado}>
-          <TouchableOpacity onPress={() => router.back()}>
+          <Tocable onPress={() => router.back()}>
             <Text style={styles.atras}>‹</Text>
-          </TouchableOpacity>
+          </Tocable>
           <View style={styles.encabezadoTexto}>
             <Text style={styles.nombre}>{cliente.nombre}</Text>
             {!!cliente.telefono && <Text style={styles.telefono}>{cliente.telefono}</Text>}
@@ -128,14 +151,22 @@ export default function DetalleClienteScreen() {
               <Text style={styles.telefono}>Crédito: {cliente.dias_credito} días</Text>
             )}
           </View>
-          <TouchableOpacity
-            style={styles.btnEditar}
+          <Tocable
+            style={[styles.btnEditar, styles.btnQR]}
+            onPress={() => setModalTarjeta(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Tarjeta con código QR del cliente"
+          >
+            <Text style={styles.btnQRTexto}>QR</Text>
+          </Tocable>
+          <Tocable
+            style={[styles.btnEditar, { marginLeft: 0 }]}
             onPress={() => setModalEditar(true)}
             accessibilityRole="button"
             accessibilityLabel="Ver y editar información del cliente"
           >
             <Text style={styles.btnEditarTexto}>⚙</Text>
-          </TouchableOpacity>
+          </Tocable>
           {atraso > 0 ? (
             <View style={styles.badgeRojo}>
               <Text style={styles.badgeRojoTexto}>
@@ -151,20 +182,23 @@ export default function DetalleClienteScreen() {
           )}
         </View>
 
-        <View style={styles.tarjetaSaldo}>
+        <EstadoSincronizacion />
+
+        {/* key = id: al abrir otro cliente, su saldo aparece con un fundido suave. */}
+        <Animated.View key={String(id)} entering={entradaSuave} style={styles.tarjetaSaldo}>
           <Text style={styles.etiqueta}>SALDO PENDIENTE</Text>
           <Text style={styles.saldo}>{formatoLempiras(saldo)}</Text>
-        </View>
+        </Animated.View>
 
         <View style={styles.filaBotones}>
-          <TouchableOpacity style={styles.btnDeuda} onPress={() => abrirModal('deuda')}>
+          <Tocable style={styles.btnDeuda} onPress={() => abrirModal('deuda')}>
             <Text style={styles.btnTextoBlanco}>+ Agregar deuda</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.btnAbono} onPress={() => abrirModal('abono')}>
+          </Tocable>
+          <Tocable style={styles.btnAbono} onPress={() => abrirModal('abono')}>
             <Text style={styles.btnTextoBlanco}>Registrar abono</Text>
-          </TouchableOpacity>
+          </Tocable>
           {saldo !== 0 && (
-            <TouchableOpacity
+            <Tocable
               style={[styles.btnCero, igualandoCero && styles.btnCeroDeshabilitado]}
               onPress={confirmarIgualarCero}
               disabled={igualandoCero}
@@ -174,21 +208,21 @@ export default function DetalleClienteScreen() {
               <Text style={styles.btnCeroTexto}>
                 {igualandoCero ? '...' : 'A cero'}
               </Text>
-            </TouchableOpacity>
+            </Tocable>
           )}
         </View>
 
         <Text style={styles.seccion}>
           Movimientos ({movs.length > visibles ? `${visibles} de ${movs.length}` : movs.length})
         </Text>
-        {!hayMovimientosActuales && movs.length > 0 && (
+        {movs.length > 0 && (!hayMovimientosActuales || saldo <= 0.005) && (
           <Text style={styles.notaAjuste}>
             Cuenta a cero. Los días de crédito empiezan con el próximo movimiento.
           </Text>
         )}
 
         {movs.length > PASO && (
-          <TouchableOpacity
+          <Tocable
             style={styles.btnAnteriores}
             onPress={() =>
               setVisibles((v) => (v >= movs.length ? PASO : v + PASO))
@@ -199,22 +233,28 @@ export default function DetalleClienteScreen() {
                 ? 'Mostrar menos'
                 : `Ver anteriores (${movs.length - visibles} más)`}
             </Text>
-          </TouchableOpacity>
+          </Tocable>
         )}
 
-        {movs.slice(0, visibles).map((m) => (
-          <View key={String(m.id)} style={styles.filaMov}>
+        {movs.slice(0, visibles).map((m, i) => (
+          <Animated.View
+            key={`${id}-${m.clave ?? String(m.id)}`}
+            entering={entradaFila(i)}
+            layout={reacomodo}
+            style={styles.filaMov}
+          >
             <View style={{ flex: 1 }}>
               <Text style={styles.concepto}>{m.concepto || (m.tipo === 'deuda' ? 'Deuda' : 'Abono')}</Text>
               <Text style={styles.fecha}>{formatearFecha(m.fecha)}</Text>
               {m.cuenta_actual === false && (
                 <Text style={styles.fecha}>Historial anterior al ajuste a cero</Text>
               )}
+              {m.pendiente && <Text style={styles.pendiente}>⟳ Pendiente de sincronizar</Text>}
             </View>
             <Text style={[styles.monto, m.tipo === 'deuda' ? styles.rojo : styles.verdeOscuro]}>
               {m.tipo === 'deuda' ? '+' : '−'} {formatoLempiras(m.monto)}
             </Text>
-          </View>
+          </Animated.View>
         ))}
         {movs.length === 0 && (
           <Text style={styles.vacio}>Sin movimientos. Agrega la primera deuda.</Text>
@@ -232,6 +272,13 @@ export default function DetalleClienteScreen() {
           cargar();
         }}
       />
+      {modalTarjeta && (
+        <TarjetaClienteModal
+          visible
+          cliente={cliente}
+          onClose={() => setModalTarjeta(false)}
+        />
+      )}
       {modalEditar && (
         <ClienteModal
           visible
@@ -265,6 +312,8 @@ const styles = StyleSheet.create({
     marginHorizontal: 8,
   },
   btnEditarTexto: { fontSize: 21, color: VERDE_OSCURO },
+  btnQR: { backgroundColor: VERDE_OSCURO },
+  btnQRTexto: { fontSize: 13, fontWeight: '900', color: '#FFF', letterSpacing: 0.5 },
   badge: { backgroundColor: '#D9EFE2', borderRadius: 14, paddingVertical: 5, paddingHorizontal: 12 },
   badgeTexto: { color: VERDE, fontSize: 12, fontWeight: '700' },
   badgeRojo: { backgroundColor: '#FADBD8', borderRadius: 14, paddingVertical: 5, paddingHorizontal: 12 },
@@ -315,6 +364,7 @@ const styles = StyleSheet.create({
   },
   concepto: { fontSize: 15, fontWeight: '700', color: '#111' },
   fecha: { fontSize: 12, color: '#6B7472', marginTop: 2 },
+  pendiente: { fontSize: 12, color: '#D68910', fontWeight: '700', marginTop: 2 },
   monto: { fontSize: 15, fontWeight: '800' },
   rojo: { color: ROJO },
   verdeOscuro: { color: VERDE_OSCURO },

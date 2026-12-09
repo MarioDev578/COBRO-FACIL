@@ -11,7 +11,25 @@ if (!supabaseUrl || !supabaseKey) {
   );
 }
 
+// Con señal débil una petición puede quedarse colgada mucho tiempo.
+// Cortamos a los 20 s para que la app pase a modo "sin conexión" y siga respondiendo.
+const LIMITE_MS = 20000;
+
+const fetchConLimite: typeof fetch = (input, init) => {
+  const control = new AbortController();
+  const externa = init?.signal;
+  if (externa) {
+    if (externa.aborted) control.abort();
+    else externa.addEventListener('abort', () => control.abort());
+  }
+  const temporizador = setTimeout(() => control.abort(), LIMITE_MS);
+  return fetch(input, { ...init, signal: control.signal }).finally(() =>
+    clearTimeout(temporizador)
+  );
+};
+
 export const supabase = createClient(supabaseUrl, supabaseKey, {
+  global: { fetch: fetchConLimite },
   auth: {
     storage: AsyncStorage,
     autoRefreshToken: true,

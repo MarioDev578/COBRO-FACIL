@@ -7,6 +7,7 @@
     "@react-native-async-storage/async-storage": "2.2.0",
     "@supabase/supabase-js": "^2.117.3",
     "expo": "~57.0.27",
+    "expo-camera": "~57.0.6",
     "expo-constants": "~57.0.21",
     "expo-dev-client": "~57.0.19",
     "expo-device": "~57.0.2",
@@ -25,6 +26,7 @@
     "expo-system-ui": "~57.0.4",
     "expo-web-browser": "~57.0.3",
     "expo-widgets": "~57.0.27",
+    "qrcode-generator": "^2.0.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.3",
@@ -46,6 +48,7 @@
     "start": "expo start",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
+    "usb": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/abrir-android.ps1",
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint"

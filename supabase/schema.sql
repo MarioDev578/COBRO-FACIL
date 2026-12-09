@@ -148,6 +148,37 @@ $$;
 revoke all on function public.registrar_intento_consulta_pin(text, text) from public, anon, authenticated;
 grant execute on function public.registrar_intento_consulta_pin(text, text) to service_role;
 
+-- ------------------------------------------------------------
+-- Modo sin conexión y sincronización entre dispositivos
+-- ------------------------------------------------------------
+-- id_local: identificador que el teléfono le pone a cada movimiento hecho
+-- sin conexión. Evita duplicados si la subida se reintenta.
+alter table public.movimientos
+  add column if not exists id_local text;
+
+create unique index if not exists movimientos_id_local_unico
+  on public.movimientos (id_local);
+
+-- Índice para descargar solo los movimientos nuevos (más rápido).
+create index if not exists movimientos_created_at_idx
+  on public.movimientos (created_at);
+
+-- Tiempo real: avisa a los demás dispositivos cuando algo cambia.
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['movimientos', 'clientes', 'reinicios_cuenta'] loop
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end;
+$$;
+
 -- NOTA: las tablas no tienen columna user_id, así que todos los
 -- usuarios logueados ven los mismos datos (ideal para uso personal).
 -- Si luego quieres separar por usuario, agrégala y avísame.

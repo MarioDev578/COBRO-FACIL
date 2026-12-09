@@ -6,49 +6,37 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { useFocusEffect } from 'expo-router';
 import { useSession } from '@/ctx';
+import { eliminarCliente, esErrorDeRed, type Cliente } from '@/services/cobros';
 import {
-  eliminarCliente,
-  listarClientes,
-  listarTodosMovimientos,
-  type Cliente,
-  type Movimiento,
-} from '@/services/cobros';
+  quitarClienteLocal,
+  refrescarDatos,
+  refrescarSiHaceFalta,
+  useDatos,
+} from '@/services/datos';
 import CopiaSeguridad from '@/components/copia-seguridad';
+import AjustesTarjeta from '@/components/ajustes-tarjeta';
+import Tocable from '@/components/tocable';
 
 const VERDE = '#137846';
 const ROJO = '#C0392B';
 
 export default function AjustesScreen() {
   const { session, signOut } = useSession();
-  const [clientes, setClientes] = useState<Cliente[]>([]);
-  const [movs, setMovs] = useState<Movimiento[]>([]);
+  const { clientes, movs, listo } = useDatos();
+  const cargando = !listo;
   const [busqueda, setBusqueda] = useState('');
-  const [cargando, setCargando] = useState(true);
   const [borrandoId, setBorrandoId] = useState<string | null>(null);
-
-  const cargar = useCallback(async () => {
-    try {
-      const [cs, ms] = await Promise.all([listarClientes(), listarTodosMovimientos()]);
-      setClientes(cs);
-      setMovs(ms);
-    } catch {
-      // Ajustes sigue usable (sesión) aunque fallen los datos.
-    } finally {
-      setCargando(false);
-    }
-  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      cargar();
-    }, [cargar])
+      refrescarSiHaceFalta();
+    }, [])
   );
 
   const resultados = useMemo(() => {
@@ -81,10 +69,18 @@ export default function AjustesScreen() {
     try {
       await eliminarCliente(cliente.id);
       setBusqueda('');
-      await cargar();
+      await quitarClienteLocal(cliente.id);
+      void refrescarDatos().catch(() => undefined);
       Alert.alert('Listo', `"${cliente.nombre}" fue eliminado por completo.`);
     } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo eliminar');
+      Alert.alert(
+        'Error',
+        esErrorDeRed(e)
+          ? 'Sin conexión. Para eliminar un cliente necesitas internet.'
+          : e instanceof Error
+            ? e.message
+            : 'No se pudo eliminar'
+      );
     } finally {
       setBorrandoId(null);
     }
@@ -107,6 +103,8 @@ export default function AjustesScreen() {
           <Text style={styles.email}>{session?.user.email ?? 'Sin correo'}</Text>
         </View>
 
+        <AjustesTarjeta />
+
         <View style={[styles.card, styles.cardPeligro]}>
           <Text style={styles.etiquetaRoja}>Eliminar cliente completo</Text>
           <Text style={styles.ayuda}>
@@ -127,7 +125,7 @@ export default function AjustesScreen() {
                   <Text style={styles.nombre}>{c.nombre}</Text>
                   <Text style={styles.detalle}>{contarMovs(c.id)} movimientos</Text>
                 </View>
-                <TouchableOpacity
+                <Tocable
                   style={styles.btnBorrar}
                   onPress={() => pedirConfirmacion(c)}
                   disabled={borrandoId === String(c.id)}
@@ -135,7 +133,7 @@ export default function AjustesScreen() {
                   <Text style={styles.btnBorrarTexto}>
                     {borrandoId === String(c.id) ? '...' : 'Eliminar'}
                   </Text>
-                </TouchableOpacity>
+                </Tocable>
               </View>
             ))
           )}
@@ -143,9 +141,9 @@ export default function AjustesScreen() {
 
         <CopiaSeguridad clientes={clientes} movs={movs} />
 
-        <TouchableOpacity style={styles.boton} onPress={cerrarSesion}>
+        <Tocable style={styles.boton} onPress={cerrarSesion}>
           <Text style={styles.botonTexto}>CERRAR SESIÓN</Text>
-        </TouchableOpacity>
+        </Tocable>
 
         <Text style={styles.version}>
           CobroFácil v{Constants.expoConfig?.version ?? '1.0.0'}

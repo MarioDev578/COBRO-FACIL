@@ -2,11 +2,10 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  ScrollView,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,45 +14,50 @@ import {
   diasDeAtraso,
   etiquetaVence,
   formatoLempiras,
-  listarClientes,
-  listarTodosMovimientos,
   proximoVence,
   saldoDe,
   type Cliente,
   type Movimiento,
 } from '@/services/cobros';
+import { refrescarDatos, refrescarSiHaceFalta, useDatos } from '@/services/datos';
 import ClienteModal from '@/components/cliente-modal';
+import EstadoSincronizacion from '@/components/estado-sincronizacion';
+import Tocable from '@/components/tocable';
+import Animated from 'react-native-reanimated';
+import { entradaFila, reacomodo } from '@/services/animaciones';
 
 const VERDE = '#137846';
 type Filtro = 'todos' | 'vencidos' | 'mayor';
 
 type Fila = Cliente & { saldo: number; vencido: boolean; atraso: number; detalle: string };
 
+const abrirCliente = (id: string | number) =>
+  router.push({ pathname: '/clientes/[id]', params: { id: String(id) } });
+
+const claveFila = (c: Fila) => String(c.id);
+
 export default function ClientesScreen() {
   const [busqueda, setBusqueda] = useState('');
   const [filtro, setFiltro] = useState<Filtro>('todos');
-  const [clientes, setClientes] = useState<Cliente[]>([]);
-  const [movs, setMovs] = useState<Movimiento[]>([]);
-  const [cargando, setCargando] = useState(true);
+  const { clientes, movs, listo } = useDatos();
+  const cargando = !listo;
   const [modal, setModal] = useState(false);
-
-  const cargar = useCallback(async () => {
-    try {
-      const [cs, ms] = await Promise.all([listarClientes(), listarTodosMovimientos()]);
-      setClientes(cs);
-      setMovs(ms);
-    } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo cargar');
-    } finally {
-      setCargando(false);
-    }
-  }, []);
+  const [refrescando, setRefrescando] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
-      cargar();
-    }, [cargar])
+      refrescarSiHaceFalta();
+    }, [])
   );
+
+  const deslizar = useCallback(() => {
+    setRefrescando(true);
+    refrescarDatos({ completo: true })
+      .catch((e: unknown) =>
+        Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo actualizar')
+      )
+      .finally(() => setRefrescando(false));
+  }, []);
 
   const lista: Fila[] = useMemo(() => {
     const porCliente = new Map<string, Movimiento[]>();
@@ -73,11 +77,13 @@ export default function ClientesScreen() {
         ? `Vencido hace ${atraso} día${atraso === 1 ? '' : 's'}`
         : proximo
           ? etiquetaVence(proximo)
-          : activos.length > 0
-            ? `${activos.length} movimiento${activos.length > 1 ? 's' : ''}`
-            : mc.length > 0
+          : mc.length > 0 && saldo < -0.005
+            ? 'Saldo a favor'
+            : mc.length > 0 && saldo <= 0.005
               ? 'Cuenta a cero'
-              : 'Sin movimientos';
+              : activos.length > 0
+                ? `${activos.length} movimiento${activos.length > 1 ? 's' : ''}`
+                : 'Sin movimientos';
       return { ...c, saldo, vencido, atraso, detalle };
     });
     if (filtro === 'vencidos') {
@@ -101,10 +107,12 @@ export default function ClientesScreen() {
               {clientes.length} persona{clientes.length === 1 ? '' : 's'} registrada{clientes.length === 1 ? '' : 's'}
             </Text>
           </View>
-          <TouchableOpacity style={styles.btnMas} onPress={() => setModal(true)}>
+          <Tocable style={styles.btnMas} onPress={() => setModal(true)}>
             <Text style={styles.btnMasTexto}>＋</Text>
-          </TouchableOpacity>
+          </Tocable>
         </View>
+
+        <EstadoSincronizacion />
 
         <TextInput
           placeholder="⌕  Buscar cliente..."
@@ -114,52 +122,65 @@ export default function ClientesScreen() {
         />
 
         <View style={styles.filaChips}>
-          <TouchableOpacity
+          <Tocable
             style={[styles.chip, filtro === 'todos' && styles.chipActivoVerde]}
             onPress={() => setFiltro('todos')}
           >
             <Text style={[styles.chipTexto, filtro === 'todos' && styles.chipTextoActivo]}>
               Todos
             </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
+          </Tocable>
+          <Tocable
             style={[styles.chip, filtro === 'vencidos' && styles.chipActivoRojo]}
             onPress={() => setFiltro('vencidos')}
           >
             <Text style={[styles.chipTextoRojo, filtro === 'vencidos' && styles.chipTextoActivo]}>
               Vencidos
             </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
+          </Tocable>
+          <Tocable
             style={[styles.chip, filtro === 'mayor' && styles.chipActivoVerde]}
             onPress={() => setFiltro('mayor')}
           >
             <Text style={[styles.chipTexto, filtro === 'mayor' && styles.chipTextoActivo]}>
               Mayor saldo
             </Text>
-          </TouchableOpacity>
+          </Tocable>
         </View>
 
         {cargando ? (
           <ActivityIndicator style={{ marginTop: 32 }} />
         ) : (
-          <ScrollView>
-            {lista.map((c) => (
-              <TouchableOpacity
-                key={String(c.id)}
+          // FlatList solo dibuja las filas visibles: abre rápido y el scroll va fluido
+          // aunque haya cientos de clientes.
+          <Animated.FlatList
+            data={lista}
+            keyExtractor={claveFila}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            refreshControl={<RefreshControl refreshing={refrescando} onRefresh={deslizar} />}
+            itemLayoutAnimation={reacomodo}
+            initialNumToRender={12}
+            maxToRenderPerBatch={12}
+            windowSize={9}
+            renderItem={({ item: c, index: i }) => (
+              <Tocable
+                entering={entradaFila(i)}
                 style={styles.fila}
-                onPress={() =>
-                  router.push({ pathname: '/clientes/[id]', params: { id: String(c.id) } })
-                }
+                onPress={() => abrirCliente(c.id)}
               >
-                <View>
-                  <Text style={styles.nombre}>{c.nombre}</Text>
-                  <Text style={styles.detalle}>{c.detalle}</Text>
+                <View style={styles.filaTexto}>
+                  <Text style={styles.nombre} numberOfLines={1}>
+                    {c.nombre}
+                  </Text>
+                  <Text style={[styles.detalle, c.vencido && styles.detalleRojo]}>
+                    {c.detalle}
+                  </Text>
                 </View>
                 <Text style={styles.saldo}>{formatoLempiras(c.saldo)}</Text>
-              </TouchableOpacity>
-            ))}
-            {lista.length === 0 && (
+              </Tocable>
+            )}
+            ListEmptyComponent={
               <View style={styles.vacioBox}>
                 <Text style={styles.vacio}>
                   {clientes.length === 0
@@ -167,23 +188,20 @@ export default function ClientesScreen() {
                     : 'Sin resultados para esa búsqueda.'}
                 </Text>
                 {clientes.length === 0 && (
-                  <TouchableOpacity style={styles.btnPrimero} onPress={() => setModal(true)}>
+                  <Tocable style={styles.btnPrimero} onPress={() => setModal(true)}>
                     <Text style={styles.btnPrimeroTexto}>Agregar cliente</Text>
-                  </TouchableOpacity>
+                  </Tocable>
                 )}
               </View>
-            )}
-          </ScrollView>
+            }
+          />
         )}
       </View>
 
       <ClienteModal
         visible={modal}
         onClose={() => setModal(false)}
-        onGuardado={() => {
-          setModal(false);
-          cargar();
-        }}
+        onGuardado={() => setModal(false)}
       />
     </SafeAreaView>
   );
@@ -237,8 +255,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  filaTexto: { flex: 1, marginRight: 10 },
   nombre: { fontSize: 16, fontWeight: '800', color: '#111' },
   detalle: { fontSize: 12, color: '#6B7472', marginTop: 2 },
+  detalleRojo: { color: '#C0392B', fontWeight: '700' },
   saldo: { fontSize: 15, fontWeight: '800', color: VERDE },
   vacioBox: { alignItems: 'center', marginTop: 32 },
   vacio: { textAlign: 'center', color: '#6B7472' },

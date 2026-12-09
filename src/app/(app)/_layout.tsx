@@ -8,7 +8,7 @@ function Icono({ letra, color }: { letra: string; color: ColorValue }) {
   return <Text style={{ fontSize: 22, color }}>{letra}</Text>;
 }
 
-function MicCentral({ focused }: { focused: boolean }) {
+function BotonCentral({ focused, icono }: { focused: boolean; icono: string }) {
   return (
     <View
       style={{
@@ -23,7 +23,7 @@ function MicCentral({ focused }: { focused: boolean }) {
         borderColor: '#FFFFFF',
       }}
     >
-      <Text style={{ fontSize: 26, color: '#FFFFFF' }}>🎙</Text>
+      <Text style={{ fontSize: 24, color: '#FFFFFF', fontWeight: '900' }}>{icono}</Text>
     </View>
   );
 }
@@ -33,6 +33,8 @@ export default function AppTabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
+        // Desliza suavemente al cambiar de pestaña en lugar de un corte brusco.
+        animation: 'shift',
         tabBarActiveTintColor: VERDE,
         tabBarInactiveTintColor: GRIS,
         tabBarStyle: {
@@ -68,7 +70,14 @@ export default function AppTabsLayout() {
         name="voz"
         options={{
           title: 'Voz',
-          tabBarIcon: ({ focused }) => <MicCentral focused={focused} />,
+          tabBarIcon: ({ focused }) => <BotonCentral focused={focused} icono="🎙" />,
+        }}
+      />
+      <Tabs.Screen
+        name="escanear"
+        options={{
+          title: 'QR',
+          tabBarIcon: ({ focused }) => <BotonCentral focused={focused} icono="▦" />,
         }}
       />
       <Tabs.Screen

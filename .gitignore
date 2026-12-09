@@ -41,3 +41,7 @@ example
 # generated native folders
 /ios
 /android
+
+# variables con claves y temporales de Supabase CLI
+.env
+supabase/.temp/

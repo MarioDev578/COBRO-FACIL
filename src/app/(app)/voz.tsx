@@ -13,14 +13,15 @@ import {
   ExpoSpeechRecognitionModule,
   useSpeechRecognitionEvent,
 } from 'expo-speech-recognition';
+import { formatoLempiras, hoyISO, type Cliente } from '@/services/cobros';
 import {
-  crearMovimiento,
-  formatoLempiras,
-  hoyISO,
-  listarClientes,
-  type Cliente,
-} from '@/services/cobros';
+  agregarMovimiento,
+  obtenerEstadoDatos,
+  refrescarSiHaceFalta,
+  useDatos,
+} from '@/services/datos';
 import { interpretarOrden, type OrdenVoz } from '@/services/voz';
+import EstadoSincronizacion from '@/components/estado-sincronizacion';
 
 const VERDE = '#137846';
 const VERDE_OSCURO = '#0C5B37';
@@ -29,7 +30,7 @@ const ROJO = '#C0392B';
 type Fase = 'reposo' | 'grabando' | 'procesando';
 
 export default function VozScreen() {
-  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const { clientes } = useDatos();
   const [fase, setFase] = useState<Fase>('reposo');
   const [texto, setTexto] = useState('');
   const [segundos, setSegundos] = useState(0);
@@ -87,11 +88,7 @@ export default function VozScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      listarClientes()
-        .then(setClientes)
-        .catch((e) =>
-          Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo cargar')
-        );
+      refrescarSiHaceFalta();
     }, [])
   );
 
@@ -238,7 +235,7 @@ export default function VozScreen() {
     if (!completa || !orden.tipo || orden.monto === null || !clienteFinal || guardando) return;
     setGuardando(true);
     try {
-      await crearMovimiento({
+      await agregarMovimiento({
         cliente_id: clienteFinal.id,
         tipo: orden.tipo,
         monto: orden.monto,
@@ -246,9 +243,11 @@ export default function VozScreen() {
         fecha: hoyISO(),
         fecha_vencimiento: null,
       });
+      const sinRed = obtenerEstadoDatos().sinConexion;
       Alert.alert(
         'Listo',
-        `${orden.tipo === 'deuda' ? 'Deuda' : 'Abono'} de ${formatoLempiras(orden.monto)} para ${clienteFinal.nombre}.`
+        `${orden.tipo === 'deuda' ? 'Deuda' : 'Abono'} de ${formatoLempiras(orden.monto)} para ${clienteFinal.nombre}.` +
+          (sinRed ? '\nSin conexión: se subirá cuando vuelva internet.' : '')
       );
       cerrarModal();
     } catch (e) {
@@ -263,6 +262,7 @@ export default function VozScreen() {
   return (
     <SafeAreaView style={styles.fondo} edges={['top']}>
       <View style={styles.contenido}>
+        <EstadoSincronizacion />
         <View style={styles.estado}>
           <View
             style={[

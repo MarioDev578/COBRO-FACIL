@@ -60,6 +60,14 @@
           "microphonePermission": "CobroFácil necesita el micrófono para registrar deudas y abonos por voz.",
           "speechRecognitionPermission": "CobroFácil necesita reconocimiento de voz para entender tus órdenes."
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "CobroFácil usa la cámara para escanear las tarjetas QR de tus clientes.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
       ]
     ],
     "experiments": {

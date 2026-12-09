@@ -1,12 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { useCallback, useMemo } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import {
@@ -14,36 +7,22 @@ import {
   formatoLempiras,
   hayVencido,
   hoyISO,
-  listarClientes,
-  listarTodosMovimientos,
   saldoDe,
-  type Cliente,
   type Movimiento,
 } from '@/services/cobros';
+import { refrescarSiHaceFalta, useDatos } from '@/services/datos';
+import EstadoSincronizacion from '@/components/estado-sincronizacion';
 
 const VERDE = '#137846';
 
 export default function ReportesScreen() {
-  const [clientes, setClientes] = useState<Cliente[]>([]);
-  const [movs, setMovs] = useState<Movimiento[]>([]);
-  const [cargando, setCargando] = useState(true);
-
-  const cargar = useCallback(async () => {
-    try {
-      const [cs, ms] = await Promise.all([listarClientes(), listarTodosMovimientos()]);
-      setClientes(cs);
-      setMovs(ms);
-    } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo cargar');
-    } finally {
-      setCargando(false);
-    }
-  }, []);
+  const { clientes, movs, listo } = useDatos();
+  const cargando = !listo;
 
   useFocusEffect(
     useCallback(() => {
-      cargar();
-    }, [cargar])
+      refrescarSiHaceFalta();
+    }, [])
   );
 
   const datos = useMemo(() => {
@@ -82,6 +61,7 @@ export default function ReportesScreen() {
       <ScrollView contentContainerStyle={styles.contenido}>
         <Text style={styles.titulo}>Reportes</Text>
         <Text style={styles.subtitulo}>Resumen de tu cartera</Text>
+        <EstadoSincronizacion />
 
         {cargando ? (
           <ActivityIndicator style={{ marginTop: 32 }} />

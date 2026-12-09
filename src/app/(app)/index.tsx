@@ -2,10 +2,10 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,40 +15,39 @@ import {
   formatoLempiras,
   hayVencido,
   hoyISO,
-  listarClientes,
-  listarTodosMovimientos,
   proximoVence,
   saldoDe,
   sumarDiasISO,
-  type Cliente,
   type Movimiento,
 } from '@/services/cobros';
+import { refrescarDatos, refrescarSiHaceFalta, useDatos } from '@/services/datos';
+import EstadoSincronizacion from '@/components/estado-sincronizacion';
+import Animated from 'react-native-reanimated';
+import Tocable from '@/components/tocable';
+import { entradaFila, reacomodo } from '@/services/animaciones';
 
 const VERDE = '#137846';
 const VERDE_OSCURO = '#0C5B37';
 
 export default function InicioScreen() {
-  const [clientes, setClientes] = useState<Cliente[]>([]);
-  const [movs, setMovs] = useState<Movimiento[]>([]);
-  const [cargando, setCargando] = useState(true);
-
-  const cargar = useCallback(async () => {
-    try {
-      const [cs, ms] = await Promise.all([listarClientes(), listarTodosMovimientos()]);
-      setClientes(cs);
-      setMovs(ms);
-    } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo cargar');
-    } finally {
-      setCargando(false);
-    }
-  }, []);
+  const { clientes, movs, listo } = useDatos();
+  const cargando = !listo;
+  const [refrescando, setRefrescando] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
-      cargar();
-    }, [cargar])
+      refrescarSiHaceFalta();
+    }, [])
   );
+
+  const deslizar = useCallback(() => {
+    setRefrescando(true);
+    refrescarDatos({ completo: true })
+      .catch((e: unknown) =>
+        Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo actualizar')
+      )
+      .finally(() => setRefrescando(false));
+  }, []);
 
   const resumen = useMemo(() => {
     const porCliente = new Map<string, Movimiento[]>();
@@ -87,7 +86,10 @@ export default function InicioScreen() {
 
   return (
     <SafeAreaView style={styles.fondo} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.contenido}>
+      <ScrollView
+        contentContainerStyle={styles.contenido}
+        refreshControl={<RefreshControl refreshing={refrescando} onRefresh={deslizar} />}
+      >
         <View style={styles.filaSaludo}>
           <View>
             <Text style={styles.saludo}>Buenos días</Text>
@@ -95,6 +97,8 @@ export default function InicioScreen() {
           </View>
           <View style={styles.avatar} />
         </View>
+
+        <EstadoSincronizacion />
 
         {cargando ? (
           <ActivityIndicator style={{ marginTop: 32 }} />
@@ -104,24 +108,24 @@ export default function InicioScreen() {
             <Text style={styles.vacio}>
               Agrega tu primer cliente y registra su deuda para verla aquí.
             </Text>
-            <TouchableOpacity
+            <Tocable
               style={styles.btnPrimero}
               onPress={() => router.push('/clientes')}
             >
               <Text style={styles.btnPrimeroTexto}>Ir a Clientes</Text>
-            </TouchableOpacity>
+            </Tocable>
           </View>
         ) : (
           <>
-            <View style={styles.tarjetaTotal}>
+            <Animated.View entering={entradaFila(0)} style={styles.tarjetaTotal}>
               <Text style={styles.etiquetaTotal}>TOTAL POR COBRAR</Text>
               <Text style={styles.montoTotal}>{formatoLempiras(resumen.total)}</Text>
               <Text style={styles.subTotal}>
                 {resumen.conSaldo} clientes con saldo • {resumen.vencidos} vencidos
               </Text>
-            </View>
+            </Animated.View>
 
-            <View style={styles.filaMini}>
+            <Animated.View entering={entradaFila(1)} style={styles.filaMini}>
               <View style={styles.miniCard}>
                 <Text style={styles.miniMonto}>{formatoLempiras(resumen.cobradoMes)}</Text>
                 <Text style={styles.miniEtiqueta}>Cobrado este mes</Text>
@@ -130,18 +134,20 @@ export default function InicioScreen() {
                 <Text style={styles.miniMonto}>{formatoLempiras(resumen.vencePronto)}</Text>
                 <Text style={styles.miniEtiqueta}>Vence pronto</Text>
               </View>
-            </View>
+            </Animated.View>
 
             <View style={styles.filaSeccion}>
               <Text style={styles.seccion}>Clientes con mayor saldo</Text>
-              <TouchableOpacity onPress={() => router.push('/clientes')}>
+              <Tocable onPress={() => router.push('/clientes')}>
                 <Text style={styles.verTodos}>Ver todos</Text>
-              </TouchableOpacity>
+              </Tocable>
             </View>
 
-            {resumen.top3.map((c) => (
-              <TouchableOpacity
+            {resumen.top3.map((c, i) => (
+              <Tocable
                 key={String(c.id)}
+                entering={entradaFila(i + 2)}
+                layout={reacomodo}
                 style={styles.filaCliente}
                 onPress={() =>
                   router.push({ pathname: '/clientes/[id]', params: { id: String(c.id) } })
@@ -156,7 +162,7 @@ export default function InicioScreen() {
                   </Text>
                 </View>
                 <Text style={styles.saldo}>{formatoLempiras(c.saldo)}</Text>
-              </TouchableOpacity>
+              </Tocable>
             ))}
           </>
         )}

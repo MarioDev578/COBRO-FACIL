@@ -23,6 +23,23 @@ export type Movimiento = {
   fecha_vencimiento: string | null; // YYYY-MM-DD
   created_at: string;
   cuenta_actual?: boolean;
+  /** true si se guardó sin conexión y aún no se sube a Supabase. */
+  pendiente?: boolean;
+  /** Clave estable para listas: no cambia cuando un pendiente se sube al servidor. */
+  clave?: string;
+};
+
+/** Movimiento guardado en el teléfono que espera subir a Supabase. */
+export type MovimientoPendiente = {
+  id_local: string;
+  cliente_id: string | number;
+  tipo: TipoMovimiento;
+  monto: number;
+  concepto: string | null;
+  fecha: string;
+  fecha_vencimiento: string | null;
+  creado: string; // ISO local
+  error?: string | null;
 };
 
 export type ReinicioCuenta = {
@@ -269,7 +286,85 @@ async function leerTodosLosMovimientos(): Promise<Movimiento[]> {
   }
 }
 
-async function leerTodosLosReinicios(): Promise<ReinicioCuenta[]> {
+const COLUMNAS_MOV = 'id, cliente_id, tipo, monto, concepto, fecha, fecha_vencimiento, created_at';
+
+/**
+ * Lee movimientos por páginas, ordenados por fecha de creación.
+ * Con `desdeISO` solo trae los creados desde ese momento (sincronización incremental).
+ */
+export async function leerMovimientosCrudos(desdeISO?: string | null): Promise<Movimiento[]> {
+  const todos: Movimiento[] = [];
+  for (let desde = 0; ; desde += TAM_PAGINA) {
+    let consulta = supabase.from('movimientos').select(COLUMNAS_MOV);
+    if (desdeISO) consulta = consulta.gte('created_at', desdeISO);
+    const { data, error } = await consulta
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(desde, desde + TAM_PAGINA - 1);
+    if (error) lanzarError(error, 'No se pudieron cargar los movimientos');
+    const pagina = ((data ?? []) as Movimiento[]).map((m) => ({ ...m, monto: Number(m.monto) }));
+    todos.push(...pagina);
+    if (pagina.length < TAM_PAGINA) return todos;
+  }
+}
+
+// null = aún no se sabe si la tabla tiene la columna id_local (ver supabase/schema.sql).
+let soportaIdLocal: boolean | null = null;
+
+function esErrorIdLocal(error: { code?: string; message: string }): boolean {
+  const m = error.message.toLowerCase();
+  return (
+    (m.includes('id_local') && (m.includes('schema cache') || m.includes('does not exist'))) ||
+    error.code === '42P10' ||
+    m.includes('on conflict')
+  );
+}
+
+/**
+ * Sube un movimiento guardado sin conexión. Usa `id_local` para que, si se reintenta,
+ * no se duplique. Devuelve la fila creada (o null si ya existía).
+ */
+export async function subirMovimientoPendiente(p: MovimientoPendiente): Promise<Movimiento | null> {
+  const negocio_id = await obtenerNegocioId();
+  const fila = {
+    negocio_id,
+    cliente_id: p.cliente_id,
+    tipo: p.tipo,
+    monto: p.monto,
+    concepto: p.concepto?.trim() || null,
+    fecha: p.fecha,
+    fecha_vencimiento: p.fecha_vencimiento ?? null,
+  };
+  const normalizar = (r: Movimiento): Movimiento => ({ ...r, monto: Number(r.monto) });
+
+  if (soportaIdLocal !== false) {
+    const res = await supabase
+      .from('movimientos')
+      .upsert({ ...fila, id_local: p.id_local }, { onConflict: 'id_local', ignoreDuplicates: true })
+      .select(COLUMNAS_MOV);
+    if (!res.error) {
+      soportaIdLocal = true;
+      const r = (res.data ?? [])[0] as Movimiento | undefined;
+      return r ? normalizar(r) : null;
+    }
+    if (!esErrorIdLocal(res.error)) lanzarError(res.error, 'No se pudo guardar el movimiento');
+    soportaIdLocal = false;
+  }
+
+  const { data, error } = await supabase.from('movimientos').insert(fila).select(COLUMNAS_MOV).single();
+  if (error) lanzarError(error, 'No se pudo guardar el movimiento');
+  return normalizar(data as Movimiento);
+}
+
+/** true si el error es por falta de internet o porque el servidor no respondió a tiempo. */
+export function esErrorDeRed(e: unknown): boolean {
+  const mensaje = (e instanceof Error ? `${e.name} ${e.message}` : String(e)).toLowerCase();
+  return /network request failed|failed to fetch|networkerror|network error|abort|timeout|timed out|sin respuesta/.test(
+    mensaje
+  );
+}
+
+export async function leerTodosLosReinicios(): Promise<ReinicioCuenta[]> {
   const todos: ReinicioCuenta[] = [];
   for (let desde = 0; ; desde += TAM_PAGINA) {
     const { data, error } = await supabase
@@ -427,16 +522,34 @@ export function proximoVence(
     : null;
 }
 
+/**
+ * Movimientos del ciclo de crédito vigente, en orden cronológico.
+ * Un ciclo termina cuando la cuenta queda en cero (o a favor del cliente),
+ * ya sea con «A cero» o porque los abonos cubrieron toda la deuda.
+ * El siguiente movimiento inicia un ciclo nuevo y los días de crédito
+ * vuelven a contar desde ahí.
+ */
+export function cicloActual(movs: Movimiento[]): Movimiento[] {
+  const actuales = movs
+    .filter((m) => m.cuenta_actual !== false)
+    .slice()
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.created_at.localeCompare(b.created_at));
+  let inicio = 0;
+  let saldo = 0;
+  actuales.forEach((m, i) => {
+    saldo += m.tipo === 'deuda' ? m.monto : -m.monto;
+    // Medio centavo de tolerancia por redondeos de decimales.
+    if (saldo <= 0.005) inicio = i + 1;
+  });
+  return actuales.slice(inicio);
+}
+
 function vencimientoCuenta(
   movs: Movimiento[],
   diasCredito?: number | null
 ): string | null {
   if (!diasCredito || diasCredito <= 0) return null;
-  const actuales = movs
-    .filter((m) => m.cuenta_actual !== false)
-    .slice()
-    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.created_at.localeCompare(b.created_at));
-  const primero = actuales[0];
+  const primero = cicloActual(movs)[0];
   if (!primero) return null;
   return primero.fecha_vencimiento ?? sumarDiasISO(primero.fecha, diasCredito);
 }

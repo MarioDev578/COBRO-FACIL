@@ -5,16 +5,11 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import {
-  crearMovimiento,
-  dmaDeISO,
-  hoyISO,
-  isoDeDMA,
-  type TipoMovimiento,
-} from '@/services/cobros';
+import { dmaDeISO, hoyISO, isoDeDMA, type TipoMovimiento } from '@/services/cobros';
+import { agregarMovimiento } from '@/services/datos';
+import Tocable from '@/components/tocable';
 
 const VERDE = '#137846';
 const VERDE_OSCURO = '#0C5B37';
@@ -60,7 +55,8 @@ export default function MovimientoModal({
     if (!valido || !iso || clienteId === null || guardando) return;
     setGuardando(true);
     try {
-      await crearMovimiento({
+      // Se guarda en el teléfono al instante y se sube en segundo plano.
+      await agregarMovimiento({
         cliente_id: clienteId,
         tipo,
         monto,
@@ -68,12 +64,12 @@ export default function MovimientoModal({
         fecha: iso,
         fecha_vencimiento: null,
       });
+      setGuardando(false);
       onGuardado();
       cerrar();
     } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo guardar');
-    } finally {
       setGuardando(false);
+      Alert.alert('Error', e instanceof Error ? e.message : 'No se pudo guardar');
     }
   };
 
@@ -107,29 +103,29 @@ export default function MovimientoModal({
           />
 
           <View style={styles.filaTipo}>
-            <TouchableOpacity style={styles.opcion} onPress={() => setTipo('deuda')}>
+            <Tocable style={styles.opcion} onPress={() => setTipo('deuda')}>
               <View style={[styles.radio, tipo === 'deuda' && styles.radioActivo]}>
                 {tipo === 'deuda' && <View style={styles.radioPunto} />}
               </View>
               <Text style={styles.opcionTexto}>Me debe / Yo pagué</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.opcion} onPress={() => setTipo('abono')}>
+            </Tocable>
+            <Tocable style={styles.opcion} onPress={() => setTipo('abono')}>
               <View style={[styles.radio, tipo === 'abono' && styles.radioActivo]}>
                 {tipo === 'abono' && <View style={styles.radioPunto} />}
               </View>
               <Text style={styles.opcionTexto}>Yo debo / Me pagó</Text>
-            </TouchableOpacity>
+            </Tocable>
           </View>
 
           <View style={styles.filaBotones}>
-            <TouchableOpacity onPress={cerrar}>
+            <Tocable onPress={cerrar}>
               <Text style={styles.cancelar}>CANCELAR</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={guardar} disabled={!valido || guardando}>
+            </Tocable>
+            <Tocable onPress={guardar} disabled={!valido || guardando}>
               <Text style={[styles.ok, (!valido || guardando) && styles.okOff]}>
                 {guardando ? '...' : 'OK'}
               </Text>
-            </TouchableOpacity>
+            </Tocable>
           </View>
         </View>
       </View>

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { formatoLempiras, saldoDe, type Cliente, type Movimiento } from '@/services/cobros';
 import { descargarRespaldoExcel, descargarRespaldoPDF } from '@/services/exportar';
+import Tocable from '@/components/tocable';
 
 const VERDE = '#137846';
 
@@ -60,7 +61,7 @@ export default function CopiaSeguridad({ clientes, movs }: Props) {
       <Text style={styles.resumen}>
         {filas.length} clientes • {formatoLempiras(total)}
       </Text>
-      <TouchableOpacity
+      <Tocable
         style={[styles.btn, descargando !== null && styles.btnOff]}
         onPress={() => descargar('excel')}
         disabled={descargando !== null}
@@ -68,8 +69,8 @@ export default function CopiaSeguridad({ clientes, movs }: Props) {
         <Text style={styles.btnTexto}>
           {descargando === 'excel' ? 'Descargando...' : 'Descargar Excel'}
         </Text>
-      </TouchableOpacity>
-      <TouchableOpacity
+      </Tocable>
+      <Tocable
         style={styles.btnSecundario}
         onPress={() => descargar('pdf')}
         disabled={descargando !== null}
@@ -77,7 +78,7 @@ export default function CopiaSeguridad({ clientes, movs }: Props) {
         <Text style={[styles.btnSecundarioTexto, descargando !== null && styles.textoOff]}>
           {descargando === 'pdf' ? 'Descargando...' : 'Descargar PDF con movimientos'}
         </Text>
-      </TouchableOpacity>
+      </Tocable>
     </View>
   );
 }

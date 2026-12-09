@@ -6,10 +6,11 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import { actualizarCliente, crearCliente, type Cliente } from '@/services/cobros';
+import { actualizarCliente, crearCliente, esErrorDeRed, type Cliente } from '@/services/cobros';
+import { refrescarDatos } from '@/services/datos';
+import Tocable from '@/components/tocable';
 
 const VERDE = '#137846';
 
@@ -74,12 +75,17 @@ export default function ClienteModal({ visible, onClose, onGuardado, cliente }: 
       } else {
         await crearCliente(datos);
       }
+      await refrescarDatos().catch(() => undefined);
       limpiar();
       onGuardado();
     } catch (e) {
       Alert.alert(
         'Error',
-        e instanceof Error ? e.message : `No se pudo ${editando ? 'actualizar' : 'crear'} el cliente`
+        esErrorDeRed(e)
+          ? 'Sin conexión. Los clientes solo se pueden crear o editar con internet; los movimientos sí se pueden registrar sin conexión.'
+          : e instanceof Error
+            ? e.message
+            : `No se pudo ${editando ? 'actualizar' : 'crear'} el cliente`
       );
     } finally {
       setGuardando(false);
@@ -165,10 +171,10 @@ export default function ClienteModal({ visible, onClose, onGuardado, cliente }: 
           )}
 
           <View style={styles.filaBotones}>
-            <TouchableOpacity style={styles.btnCancelar} onPress={cerrar}>
+            <Tocable style={styles.btnCancelar} onPress={cerrar}>
               <Text style={styles.btnCancelarTexto}>Cancelar</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
+            </Tocable>
+            <Tocable
               style={[styles.btnGuardar, (!valido || guardando) && styles.btnOff]}
               onPress={guardar}
               disabled={!valido || guardando}
@@ -176,7 +182,7 @@ export default function ClienteModal({ visible, onClose, onGuardado, cliente }: 
               <Text style={styles.btnGuardarTexto}>
                 {guardando ? 'Guardando...' : editando ? 'Guardar cambios' : 'Agregar cliente'}
               </Text>
-            </TouchableOpacity>
+            </Tocable>
           </View>
           </ScrollView>
         </View>
